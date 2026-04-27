@@ -33,8 +33,13 @@
           <div class="product-price-section">
             <div class="price-row">
               <span class="price-label">售价</span>
-              <span class="current-price">¥{{ product?.price }}</span>
-              <span class="original-price" v-if="product?.originalPrice">¥{{ product.originalPrice }}</span>
+              <span class="current-price">¥{{ displayPrice.toFixed(2) }}</span>
+              <span class="original-price" v-if="currentPriceAdjustment > 0">
+                (基础价 ¥{{ product?.price }} + 选项调整 +¥{{ currentPriceAdjustment.toFixed(2) }})
+              </span>
+              <span class="original-price" v-else-if="product?.originalPrice">
+                ¥{{ product.originalPrice }}
+              </span>
               <span class="discount-tag" v-if="product?.originalPrice && product.price < product.originalPrice">
                 {{ Math.round((1 - product.price / product.originalPrice) * 100) }}折
               </span>
@@ -260,6 +265,35 @@ const favoriteLoading = ref(false)
 // 收藏状态
 const isFavorite = ref(false)
 
+// 计算当前选中的价格调整
+const currentPriceAdjustment = computed(() => {
+  let totalAdjustment = 0
+  
+  // 研磨度价格调整
+  if (options.value.grind?.length > 0) {
+    const grindOption = options.value.grind.find(o => o.optionValue === selectedOptions.grind)
+    if (grindOption && grindOption.priceAdjustment) {
+      totalAdjustment += parseFloat(grindOption.priceAdjustment)
+    }
+  }
+  
+  // 烘焙度价格调整
+  if (options.value.roast?.length > 0) {
+    const roastOption = options.value.roast.find(o => o.optionValue === selectedOptions.roast)
+    if (roastOption && roastOption.priceAdjustment) {
+      totalAdjustment += parseFloat(roastOption.priceAdjustment)
+    }
+  }
+  
+  return totalAdjustment
+})
+
+// 计算显示价格（基础价 + 调整价）
+const displayPrice = computed(() => {
+  if (!product.value) return 0
+  return parseFloat(product.value.price) + currentPriceAdjustment.value
+})
+
 // 规格参数数据
 const specsData = computed(() => {
   if (!product.value) return []
@@ -325,7 +359,8 @@ const handleAddToCart = async () => {
       productId: product.value.id,
       quantity: quantity.value,
       selectedGrind: selectedOptions.grind,
-      selectedRoast: selectedOptions.roast
+      selectedRoast: selectedOptions.roast,
+      priceAdjustment: currentPriceAdjustment.value
     })
     
     await cartStore.fetchCartCount()

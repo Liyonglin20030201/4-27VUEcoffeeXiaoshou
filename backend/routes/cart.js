@@ -55,11 +55,14 @@ router.post('/', authenticateToken, requireMember, [
     .isString().withMessage('研磨度格式不正确'),
   body('selectedRoast')
     .optional()
-    .isString().withMessage('烘焙度格式不正确')
+    .isString().withMessage('烘焙度格式不正确'),
+  body('priceAdjustment')
+    .optional()
+    .isFloat({ min: 0 }).withMessage('价格调整必须是非负数')
 ], async (req, res) => {
   try {
     const userId = req.user.id;
-    const { productId, quantity = 1, selectedGrind, selectedRoast } = req.body;
+    const { productId, quantity = 1, selectedGrind, selectedRoast, priceAdjustment = 0 } = req.body;
 
     // 检查商品是否存在
     const product = await Product.findByPk(productId);
@@ -75,9 +78,6 @@ router.post('/', authenticateToken, requireMember, [
     if (product.stock < quantity) {
       return res.status(400).json({ message: '库存不足' });
     }
-
-    // 计算价格调整
-    let priceAdjustment = 0;
     
     // 检查是否有相同商品、相同选项的购物车项
     const existingCartItem = await Cart.findOne({
@@ -97,7 +97,10 @@ router.post('/', authenticateToken, requireMember, [
         return res.status(400).json({ message: '库存不足' });
       }
 
-      await existingCartItem.update({ quantity: newQuantity });
+      await existingCartItem.update({ 
+        quantity: newQuantity,
+        priceAdjustment: parseFloat(priceAdjustment) || existingCartItem.priceAdjustment
+      });
       
       res.json({
         message: '购物车已更新',
@@ -111,7 +114,7 @@ router.post('/', authenticateToken, requireMember, [
         quantity,
         selectedGrind,
         selectedRoast,
-        priceAdjustment
+        priceAdjustment: parseFloat(priceAdjustment) || 0
       });
 
       res.status(201).json({
