@@ -216,85 +216,12 @@
               </el-table>
             </div>
           </el-tab-pane>
-          <el-tab-pane :label="`用户评价(${ratingInfo?.totalCount || 0})`" name="reviews">
-            <div class="tab-content">
-              <div class="reviews-header" v-if="ratingInfo?.totalCount > 0">
-                <div class="rating-summary">
-                  <span class="avg-rating">{{ ratingInfo.avgRating || 0 }}</span>
-                  <span class="rating-text">分</span>
-                  <el-rate v-model="starRating" disabled />
-                  <span class="review-count">共 {{ ratingInfo.totalCount }} 人评价</span>
-                </div>
-              </div>
-              
-              <div class="review-form-section" v-if="userStore.isLoggedIn && canReview">
-                <div class="form-header">
-                  <h4>发表评价</h4>
-                  <span class="form-hint">您已购买此商品，可发表真实评价</span>
-                </div>
-                <el-form :model="reviewForm" label-position="top">
-                  <el-form-item label="评分">
-                    <el-rate 
-                      v-model="reviewForm.rating" 
-                      show-score 
-                      text-color="#ff9900"
-                      class="review-rating"
-                    />
-                  </el-form-item>
-                  <el-form-item label="评价内容">
-                    <el-input
-                      v-model="reviewForm.content"
-                      type="textarea"
-                      :rows="4"
-                      placeholder="分享您对这款商品的使用体验..."
-                      maxlength="500"
-                      show-word-limit
-                    />
-                  </el-form-item>
-                  <el-form-item>
-                    <el-button 
-                      type="primary" 
-                      @click="handleSubmitReview"
-                      :loading="submittingReview"
-                    >
-                      提交评价
-                    </el-button>
-                  </el-form-item>
-                </el-form>
-              </div>
-              
-              <div class="review-list">
-                <div class="review-item" v-for="review in reviews" :key="review.id">
-                  <div class="review-header">
-                    <el-avatar :size="40" :src="review.user?.avatar">
-                      <el-icon><UserFilled /></el-icon>
-                    </el-avatar>
-                    <div class="review-user-info">
-                      <span class="username">{{ review.isAnonymous ? '匿名用户' : review.user?.username }}</span>
-                      <el-rate v-model="review.rating" disabled show-text text-color="#ff9900" />
-                    </div>
-                    <span class="review-time">{{ formatDate(review.created_at) }}</span>
-                  </div>
-                  <div class="review-content">
-                    {{ review.content }}
-                  </div>
-                </div>
-                
-                <el-empty v-if="reviews.length === 0 && !loadingReviews" description="暂无评价，快来发表第一条评价吧！" />
-                
-                <el-pagination
-                  v-if="reviewPagination.total > 0"
-                  v-model:current-page="reviewPagination.page"
-                  v-model:page-size="reviewPagination.limit"
-                  :page-sizes="[5, 10, 20]"
-                  :total="reviewPagination.total"
-                  layout="prev, pager, next"
-                  @size-change="fetchReviews"
-                  @current-change="fetchReviews"
-                  class="review-pagination"
-                />
-              </div>
-            </div>
+          <el-tab-pane :label="`用户评价(${reviewsRef?.ratingInfo?.totalCount || 0})`" name="reviews">
+            <ProductReviews 
+              ref="reviewsRef"
+              :product-id="route.params.id"
+              @review-submitted="handleReviewSubmitted"
+            />
           </el-tab-pane>
         </el-tabs>
       </div>
@@ -309,13 +236,15 @@ import { useUserStore, useCartStore } from '@/stores/user'
 import * as productApi from '@/api/products'
 import * as cartApi from '@/api/cart'
 import * as favoriteApi from '@/api/favorites'
-import * as reviewApi from '@/api/reviews'
 import { ElMessage } from 'element-plus'
+import ProductReviews from '@/components/ProductReviews.vue'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 const cartStore = useCartStore()
+
+const reviewsRef = ref(null)
 
 const product = ref(null)
 const options = ref({ grind: [], roast: [] })
@@ -371,99 +300,8 @@ const specsData = computed(() => {
   ]
 })
 
-const reviews = ref([])
-const ratingInfo = ref({ avgRating: 0, totalCount: 0 })
-const starRating = ref(0)
-const canReview = ref(false)
-const loadingReviews = ref(false)
-const submittingReview = ref(false)
-
-const reviewPagination = reactive({
-  page: 1,
-  limit: 10,
-  total: 0
-})
-
-const reviewForm = reactive({
-  rating: 5,
-  content: ''
-})
-
-const formatDate = (date) => {
-  if (!date) return ''
-  const d = new Date(date)
-  return d.toLocaleDateString('zh-CN')
-}
-
-const fetchReviews = async () => {
-  if (!route.params.id) return
-  
-  loadingReviews.value = true
-  try {
-    const response = await reviewApi.getProductReviews(route.params.id, {
-      page: reviewPagination.page,
-      limit: reviewPagination.limit
-    })
-    
-    reviews.value = response.data.reviews || []
-    ratingInfo.value = response.data.rating || { avgRating: 0, totalCount: 0 }
-    starRating.value = parseFloat(ratingInfo.value.avgRating) || 0
-    reviewPagination.total = response.data.pagination?.total || 0
-  } catch (error) {
-    console.error('获取评价列表失败:', error)
-  } finally {
-    loadingReviews.value = false
-  }
-}
-
-const checkReviewPermission = async () => {
-  if (!userStore.isLoggedIn || !route.params.id) {
-    canReview.value = false
-    return
-  }
-  
-  try {
-    const response = await reviewApi.checkReviewPermission(route.params.id)
-    canReview.value = response.data.canReview
-  } catch (error) {
-    console.error('检查评价权限失败:', error)
-    canReview.value = false
-  }
-}
-
-const handleSubmitReview = async () => {
-  if (!reviewForm.content || reviewForm.content.trim() === '') {
-    ElMessage.warning('请输入评价内容')
-    return
-  }
-  
-  if (reviewForm.content.trim().length < 5) {
-    ElMessage.warning('评价内容至少5个字符')
-    return
-  }
-  
-  submittingReview.value = true
-  try {
-    await reviewApi.createReview({
-      productId: product.value.id,
-      rating: reviewForm.rating,
-      content: reviewForm.content
-    })
-    
-    ElMessage.success('评价提交成功')
-    
-    reviewForm.rating = 5
-    reviewForm.content = ''
-    
-    canReview.value = false
-    fetchReviews()
-  } catch (error) {
-    console.error('提交评价失败:', error)
-    const message = error.response?.data?.message || '提交失败'
-    ElMessage.error(message)
-  } finally {
-    submittingReview.value = false
-  }
+const handleReviewSubmitted = () => {
+  ElMessage.success('评价已提交')
 }
 
 const fetchProductDetail = async (id) => {
@@ -482,10 +320,7 @@ const fetchProductDetail = async (id) => {
     
     if (userStore.isLoggedIn) {
       checkFavoriteStatus(id)
-      checkReviewPermission()
     }
-    
-    fetchReviews()
   } catch (error) {
     console.error('获取商品详情失败:', error)
     ElMessage.error('获取商品详情失败')
@@ -567,21 +402,10 @@ watch(
   () => route.params.id,
   (id) => {
     if (id) {
-      reviews.value = []
-      reviewPagination.page = 1
       fetchProductDetail(id)
     }
   },
   { immediate: true }
-)
-
-watch(
-  () => activeTab.value,
-  (tab) => {
-    if (tab === 'reviews' && reviews.value.length === 0) {
-      fetchReviews()
-    }
-  }
 )
 
 onMounted(() => {
