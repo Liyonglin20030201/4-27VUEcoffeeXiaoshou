@@ -19,7 +19,7 @@ app.use('/uploads', express.static(UPLOAD_DIR));
 app.get('/', (req, res) => {
   res.json({ 
     message: '咖啡销售系统API', 
-    version: '1.0.0',
+    version: '1.1.0',
     endpoints: {
       auth: `${API_PREFIX}/auth`,
       products: `${API_PREFIX}/products`,
@@ -30,7 +30,11 @@ app.get('/', (req, res) => {
       admin: `${API_PREFIX}/admin`,
       upload: `${API_PREFIX}/upload`,
       payments: `${API_PREFIX}/payments`,
-      reviews: `${API_PREFIX}/reviews`
+      reviews: `${API_PREFIX}/reviews`,
+      coupons: `${API_PREFIX}/coupons`,
+      points: `${API_PREFIX}/points`,
+      logs: `${API_PREFIX}/admin-logs`,
+      export: `${API_PREFIX}/export`
     }
   });
 });
@@ -44,6 +48,10 @@ const favoriteRoutes = require('./routes/favorites');
 const adminRoutes = require('./routes/admin');
 const paymentRoutes = require('./routes/payments');
 const reviewRoutes = require('./routes/reviews');
+const couponRoutes = require('./routes/coupons');
+const pointsRoutes = require('./routes/points');
+const adminLogRoutes = require('./routes/adminLogs');
+const exportRoutes = require('./routes/export');
 
 app.use(`${API_PREFIX}/auth`, authRoutes);
 app.use(`${API_PREFIX}/products`, productRoutes);
@@ -55,6 +63,10 @@ app.use(`${API_PREFIX}/admin`, adminRoutes);
 app.use(`${API_PREFIX}/upload`, uploadRouter);
 app.use(`${API_PREFIX}/payments`, paymentRoutes);
 app.use(`${API_PREFIX}/reviews`, reviewRoutes);
+app.use(`${API_PREFIX}/coupons`, couponRoutes);
+app.use(`${API_PREFIX}/points`, pointsRoutes);
+app.use(`${API_PREFIX}/admin-logs`, adminLogRoutes);
+app.use(`${API_PREFIX}/export`, exportRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ message: '接口不存在' });

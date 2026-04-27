@@ -4,6 +4,7 @@ const router = express.Router();
 const jwt = require('jsonwebtoken');
 const { body, validationResult } = require('express-validator');
 const User = require('../models/User');
+const PointsService = require('../services/PointsService');
 const { authenticateToken } = require('../middleware/auth');
 
 // 用户注册
@@ -49,6 +50,13 @@ router.post('/register', [
       password,
       role: 'member' // 默认注册为会员
     });
+
+    // 发放注册积分
+    try {
+      await PointsService.earnByRule(user.id, 'register', null);
+    } catch (pointsError) {
+      console.error('发放注册积分失败:', pointsError);
+    }
 
     // 生成JWT令牌
     const token = jwt.sign(

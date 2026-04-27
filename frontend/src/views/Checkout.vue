@@ -45,6 +45,121 @@
         
         <div class="section">
           <div class="section-header">
+            <el-icon><Ticket /></el-icon>
+            <span>优惠券</span>
+            <span class="optional" v-if="availableCoupons.length > 0">
+              可用 {{ availableCoupons.length }} 张
+            </span>
+          </div>
+          <div class="section-body">
+            <div v-if="availableCoupons.length > 0" class="coupon-list">
+              <el-radio-group v-model="selectedCouponId" size="large">
+                <el-radio :value="null" class="coupon-item no-coupon">
+                  <div class="coupon-content">
+                    <span class="no-coupon-text">不使用优惠券</span>
+                  </div>
+                </el-radio>
+                <el-radio 
+                  v-for="uc in availableCoupons" 
+                  :key="uc.id" 
+                  :value="uc.id"
+                  class="coupon-item"
+                  :class="{ 'disabled': uc.isExpired && uc.coupon.minAmount > cartStore.selectedTotalAmount }"
+                >
+                  <div class="coupon-card" :class="{ 'not-applicable': uc.coupon.minAmount > cartStore.selectedTotalAmount }">
+                    <div class="coupon-left">
+                      <span class="coupon-type">{{ getCouponTypeLabel(uc.coupon.type) }}</span>
+                      <span class="coupon-value">
+                        <template v-if="uc.coupon.type === 'fixed'">
+                          <span class="currency">¥</span>
+                          <span class="value">{{ uc.coupon.value }}</span>
+                        </template>
+                        <template v-else-if="uc.coupon.type === 'percent'">
+                          <span class="value">{{ (uc.coupon.value * 10).toFixed(0) }}</span>
+                          <span class="currency">折</span>
+                        </template>
+                        <template v-else>
+                          <span class="value">{{ uc.coupon.value }}</span>
+                          <span class="currency">折</span>
+                        </template>
+                      </span>
+                      <span class="coupon-condition" v-if="uc.coupon.minAmount > 0">
+                        满{{ uc.coupon.minAmount }}可用
+                      </span>
+                      <span class="coupon-condition" v-else>
+                        无门槛
+                      </span>
+                    </div>
+                    <div class="coupon-right">
+                      <span class="coupon-name">{{ uc.coupon.name }}</span>
+                      <span class="coupon-time">
+                        有效期至: {{ formatDate(uc.coupon.endTime) }}
+                      </span>
+                      <span class="coupon-discount" v-if="uc.discountAmount">
+                        可省 ¥{{ uc.discountAmount }}
+                      </span>
+                      <span class="coupon-warning" v-if="uc.coupon.minAmount > cartStore.selectedTotalAmount">
+                        还差 ¥{{ (uc.coupon.minAmount - cartStore.selectedTotalAmount).toFixed(2) }} 可用
+                      </span>
+                    </div>
+                  </div>
+                </el-radio>
+              </el-radio-group>
+            </div>
+            <div v-else class="empty-coupons">
+              <el-empty description="暂无可用优惠券">
+                <el-button type="primary" size="small" @click="showCouponClaim = true">
+                  领取优惠券
+                </el-button>
+              </el-empty>
+            </div>
+          </div>
+        </div>
+        
+        <div class="section">
+          <div class="section-header">
+            <el-icon><Coin /></el-icon>
+            <span>积分抵扣</span>
+            <span class="optional">可用积分: {{ userPointsInfo.availablePoints || 0 }}</span>
+          </div>
+          <div class="section-body">
+            <div class="points-section">
+              <div class="points-info">
+                <el-checkbox v-model="usePoints" :disabled="userPointsInfo.availablePoints <= 0">
+                  <span class="points-label">使用积分抵扣</span>
+                </el-checkbox>
+                <span class="points-balance">
+                  可用: <strong>{{ userPointsInfo.availablePoints || 0 }}</strong> 积分
+                  <span class="points-rate">({{ pointsSpendRule }}积分=¥1)</span>
+                </span>
+              </div>
+              <div v-if="usePoints && userPointsInfo.availablePoints > 0" class="points-input">
+                <div class="input-wrapper">
+                  <el-input-number
+                    v-model="pointsToUse"
+                    :min="0"
+                    :max="Math.max(0, userPointsInfo.availablePoints)"
+                    :step="pointsSpendRule"
+                    size="large"
+                    controls-position="right"
+                  />
+                  <span class="points-unit">积分</span>
+                </div>
+                <div class="points-action">
+                  <el-button type="primary" link size="small" @click="pointsToUse = userPointsInfo.availablePoints">
+                    全部使用
+                  </el-button>
+                </div>
+                <div class="points-discount">
+                  可抵扣: <strong class="discount-amount">¥{{ pointsDiscountAmount.toFixed(2) }}</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <div class="section">
+          <div class="section-header">
             <el-icon><Wallet /></el-icon>
             <span>支付方式</span>
           </div>
@@ -145,9 +260,14 @@
               <span class="summary-label">运费：</span>
               <span class="summary-value free">免运费</span>
             </div>
-            <div class="summary-row discount-row" v-if="discountAmount > 0">
-              <span class="summary-label">优惠：</span>
-              <span class="summary-value discount">-¥{{ discountAmount.toFixed(2) }}</span>
+            <div class="summary-row discount-row" v-if="couponDiscountAmount > 0">
+              <span class="summary-label">优惠券优惠：</span>
+              <span class="summary-value discount">-¥{{ couponDiscountAmount.toFixed(2) }}</span>
+            </div>
+            <div class="summary-row discount-row" v-if="pointsDiscountAmount > 0">
+              <span class="summary-label">积分抵扣：</span>
+              <span class="summary-value discount">-¥{{ pointsDiscountAmount.toFixed(2) }}</span>
+              <span class="points-info">({{ pointsToUse }}积分)</span>
             </div>
             <div class="summary-row total-row">
               <span class="summary-label">应付金额：</span>
@@ -252,6 +372,35 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="showCouponClaim"
+      title="领取优惠券"
+      width="400px"
+    >
+      <div class="claim-coupon-form">
+        <el-form label-position="top">
+          <el-form-item label="输入优惠券码">
+            <el-input
+              v-model="claimCode"
+              placeholder="请输入优惠券码"
+              maxlength="50"
+              clearable
+            >
+              <template #append>
+                <el-button 
+                  type="primary" 
+                  @click="handleClaimCoupon"
+                  :loading="claiming"
+                >
+                  领取
+                </el-button>
+              </template>
+            </el-input>
+          </el-form-item>
+        </el-form>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -261,6 +410,8 @@ import { useRouter } from 'vue-router'
 import { useCartStore, useUserStore } from '@/stores/user'
 import * as orderApi from '@/api/orders'
 import * as paymentApi from '@/api/payments'
+import * as couponApi from '@/api/coupons'
+import * as pointsApi from '@/api/points'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const router = useRouter()
@@ -271,13 +422,28 @@ const loading = ref(false)
 const submitting = ref(false)
 const paying = ref(false)
 const orderFormRef = ref(null)
-const discountAmount = ref(0)
 const paymentDialogVisible = ref(false)
 const paymentData = ref(null)
 const paymentStatus = ref('pending')
 const countdown = ref(300)
 let countdownTimer = null
 let pollTimer = null
+
+const selectedCouponId = ref(null)
+const availableCoupons = ref([])
+const usePoints = ref(false)
+const pointsToUse = ref(0)
+const userPointsInfo = ref({
+  totalPoints: 0,
+  availablePoints: 0,
+  usedPoints: 0,
+  frozenPoints: 0
+})
+const pointsSpendRule = ref(100)
+
+const showCouponClaim = ref(false)
+const claimCode = ref('')
+const claiming = ref(false)
 
 const orderForm = reactive({
   contactName: '',
@@ -301,8 +467,21 @@ const orderRules = {
   ]
 }
 
+const couponDiscountAmount = computed(() => {
+  if (!selectedCouponId.value) return 0
+  const coupon = availableCoupons.value.find(uc => uc.id === selectedCouponId.value)
+  if (!coupon) return 0
+  return coupon.discountAmount || Coupon.calculateDiscount(coupon.coupon, cartStore.selectedTotalAmount)
+})
+
+const pointsDiscountAmount = computed(() => {
+  if (!usePoints.value || pointsToUse.value <= 0) return 0
+  return pointsToUse.value / pointsSpendRule.value
+})
+
 const totalAmount = computed(() => {
-  return cartStore.selectedTotalAmount - discountAmount.value
+  let total = cartStore.selectedTotalAmount - couponDiscountAmount.value - pointsDiscountAmount.value
+  return Math.max(0, total)
 })
 
 const getGrindLabel = (value) => {
@@ -327,11 +506,71 @@ const getRoastLabel = (value) => {
   return labels[value] || value
 }
 
+const getCouponTypeLabel = (type) => {
+  const labels = {
+    fixed: '满减券',
+    discount: '折扣券',
+    percent: '折扣券'
+  }
+  return labels[type] || type
+}
+
 const getItemSubtotal = (item) => {
   const productPrice = item.product?.price || 0
   const priceAdjustment = item.priceAdjustment || 0
   const quantity = item.quantity || 1
   return ((productPrice + priceAdjustment) * quantity).toFixed(2)
+}
+
+const formatDate = (date) => {
+  if (!date) return '长期有效'
+  const d = new Date(date)
+  return d.toLocaleDateString('zh-CN')
+}
+
+const fetchAvailableCoupons = async () => {
+  try {
+    const response = await couponApi.getAvailableCoupons(cartStore.selectedTotalAmount)
+    availableCoupons.value = response.data.coupons || []
+  } catch (error) {
+    console.error('获取可用优惠券失败:', error)
+  }
+}
+
+const fetchUserPoints = async () => {
+  try {
+    const response = await pointsApi.getMyPoints()
+    userPointsInfo.value = response.data.pointsInfo || {
+      totalPoints: 0,
+      availablePoints: 0,
+      usedPoints: 0,
+      frozenPoints: 0
+    }
+  } catch (error) {
+    console.error('获取用户积分失败:', error)
+  }
+}
+
+const handleClaimCoupon = async () => {
+  if (!claimCode.value.trim()) {
+    ElMessage.warning('请输入优惠券码')
+    return
+  }
+  
+  claiming.value = true
+  try {
+    await couponApi.claimCouponByCode(claimCode.value.trim())
+    ElMessage.success('领取成功')
+    claimCode.value = ''
+    showCouponClaim.value = false
+    await fetchAvailableCoupons()
+  } catch (error) {
+    console.error('领取优惠券失败:', error)
+    const message = error.response?.data?.message || '领取失败'
+    ElMessage.error(message)
+  } finally {
+    claiming.value = false
+  }
 }
 
 const startCountdown = () => {
@@ -416,10 +655,20 @@ const handleSubmit = async () => {
         
         submitting.value = true
         
-        const response = await orderApi.createOrder({
+        const orderData = {
           ...orderForm,
           cartItemIds: cartStore.selectedIds
-        })
+        }
+        
+        if (selectedCouponId.value) {
+          orderData.userCouponId = selectedCouponId.value
+        }
+        
+        if (usePoints.value && pointsToUse.value > 0) {
+          orderData.pointsToUse = pointsToUse.value
+        }
+        
+        const response = await orderApi.createOrder(orderData)
         
         const orderId = response.data.order?.id
         const orderNo = response.data.order?.orderNo
@@ -514,6 +763,11 @@ onMounted(() => {
     ElMessage.warning('请先选择要结算的商品')
     router.push('/cart')
   }
+  
+  if (userStore.isLoggedIn) {
+    fetchAvailableCoupons()
+    fetchUserPoints()
+  }
 })
 
 onUnmounted(() => {
@@ -583,6 +837,218 @@ onUnmounted(() => {
   
   .section-body {
     padding: 20px;
+  }
+}
+
+.coupon-list {
+  .el-radio-group {
+    width: 100%;
+  }
+  
+  .coupon-item {
+    display: block;
+    margin-bottom: 15px;
+    
+    :deep(.el-radio__inner) {
+      display: none;
+    }
+    
+    .coupon-card {
+      display: flex;
+      padding: 15px;
+      border: 2px solid #e5e5e5;
+      border-radius: 8px;
+      transition: all 0.3s;
+      position: relative;
+      
+      &:hover {
+        border-color: #409eff;
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
+      }
+      
+      &.not-applicable {
+        opacity: 0.7;
+      }
+      
+      .coupon-left {
+        flex-shrink: 0;
+        width: 140px;
+        padding-right: 15px;
+        border-right: 2px dashed #e5e5e5;
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        
+        .coupon-type {
+          font-size: 12px;
+          color: #f56c6c;
+          background: rgba(245, 108, 108, 0.1);
+          padding: 2px 8px;
+          border-radius: 4px;
+          display: inline-block;
+          margin-bottom: 8px;
+        }
+        
+        .coupon-value {
+          display: block;
+          margin-bottom: 8px;
+          
+          .currency {
+            font-size: 14px;
+            color: #f56c6c;
+          }
+          
+          .value {
+            font-size: 28px;
+            font-weight: bold;
+            color: #f56c6c;
+          }
+        }
+        
+        .coupon-condition {
+          font-size: 12px;
+          color: #999;
+        }
+      }
+      
+      .coupon-right {
+        flex: 1;
+        padding-left: 15px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        
+        .coupon-name {
+          font-size: 14px;
+          font-weight: bold;
+          color: #333;
+          margin-bottom: 8px;
+        }
+        
+        .coupon-time {
+          font-size: 12px;
+          color: #999;
+          margin-bottom: 8px;
+        }
+        
+        .coupon-discount {
+          font-size: 13px;
+          color: #f56c6c;
+          font-weight: bold;
+        }
+        
+        .coupon-warning {
+          font-size: 12px;
+          color: #e6a23c;
+        }
+      }
+    }
+    
+    &.no-coupon {
+      .coupon-content {
+        padding: 15px;
+        border: 2px solid #e5e5e5;
+        border-radius: 8px;
+        text-align: center;
+        color: #666;
+      }
+    }
+    
+    &.is-checked {
+      .coupon-card {
+        border-color: #409eff;
+        background: rgba(64, 158, 255, 0.05);
+        
+        &::after {
+          content: '✓';
+          position: absolute;
+          top: -2px;
+          right: -2px;
+          width: 30px;
+          height: 30px;
+          background: #409eff;
+          color: #fff;
+          border-radius: 0 8px 0 20px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 14px;
+          font-weight: bold;
+        }
+      }
+    }
+  }
+}
+
+.empty-coupons {
+  text-align: center;
+  padding: 20px;
+}
+
+.points-section {
+  .points-info {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 15px;
+    
+    .points-label {
+      font-size: 14px;
+      color: #333;
+    }
+    
+    .points-balance {
+      font-size: 14px;
+      color: #666;
+      
+      strong {
+        color: #f56c6c;
+        font-size: 18px;
+      }
+      
+      .points-rate {
+        color: #999;
+        margin-left: 10px;
+        font-size: 12px;
+      }
+    }
+  }
+  
+  .points-input {
+    padding: 15px;
+    background: #f9f9f9;
+    border-radius: 8px;
+    
+    .input-wrapper {
+      display: flex;
+      align-items: center;
+      
+      .points-unit {
+        margin-left: 10px;
+        color: #666;
+      }
+      
+      :deep(.el-input-number) {
+        width: 200px;
+      }
+    }
+    
+    .points-action {
+      margin-left: 15px;
+    }
+    
+    .points-discount {
+      margin-top: 10px;
+      font-size: 14px;
+      color: #666;
+      
+      .discount-amount {
+        color: #f56c6c;
+        font-size: 16px;
+        font-weight: bold;
+      }
+    }
   }
 }
 
@@ -744,6 +1210,12 @@ onUnmounted(() => {
         &.discount {
           color: #f56c6c;
         }
+      }
+      
+      .points-info {
+        color: #999;
+        font-size: 12px;
+        margin-left: 5px;
       }
       
       &.total-row {

@@ -6,6 +6,10 @@ const Order = require('../models/Order');
 const OrderItem = require('../models/OrderItem');
 const Cart = require('../models/Cart');
 const Product = require('../models/Product');
+const User = require('../models/User');
+const Coupon = require('../models/Coupon');
+const UserCoupon = require('../models/UserCoupon');
+const PointsService = require('../services/PointsService');
 const sequelize = require('../config/database');
 
 // 获取订单列表
@@ -26,16 +30,13 @@ router.get('/', authenticateToken, requireMember, [
 
     const offset = (parseInt(page) - 1) * parseInt(limit);
 
-    // 构建查询条件
     const whereClause = { userId };
     if (status) {
       whereClause.status = status;
     }
 
-    // 查询订单总数
     const total = await Order.count({ where: whereClause });
 
-    // 查询订单列表
     const orders = await Order.findAll({
       where: whereClause,
       include: [
@@ -75,15 +76,20 @@ router.post('/', authenticateToken, requireMember, [
     .isMobilePhone('zh-CN').withMessage('联系电话格式不正确'),
   body('cartItemIds')
     .notEmpty().withMessage('购物车项ID不能为空')
-    .isArray({ min: 1 }).withMessage('购物车项ID必须是数组')
+    .isArray({ min: 1 }).withMessage('购物车项ID必须是数组'),
+  body('userCouponId')
+    .optional()
+    .isInt({ min: 1 }).withMessage('优惠券ID必须是正整数'),
+  body('pointsToUse')
+    .optional()
+    .isInt({ min: 0 }).withMessage('使用积分必须是非负整数')
 ], async (req, res) => {
   const transaction = await sequelize.transaction();
   
   try {
     const userId = req.user.id;
-    const { shippingAddress, contactName, contactPhone, cartItemIds } = req.body;
+    const { shippingAddress, contactName, contactPhone, cartItemIds, userCouponId, pointsToUse = 0 } = req.body;
 
-    // 获取购物车项
     const cartItems = await Cart.findAll({
       where: { 
         id: cartItemIds,
@@ -103,7 +109,6 @@ router.post('/', authenticateToken, requireMember, [
       return res.status(400).json({ message: '未找到有效的购物车项' });
     }
 
-    // 计算订单金额
     let totalAmount = 0;
     const orderItemsData = [];
 
@@ -125,7 +130,6 @@ router.post('/', authenticateToken, requireMember, [
         return res.status(400).json({ message: `商品"${product.name}"库存不足` });
       }
 
-      // 计算价格
       const productPrice = product.price;
       const priceAdjustment = cartItem.priceAdjustment || 0;
       const itemTotal = (productPrice + priceAdjustment) * cartItem.quantity;
@@ -143,31 +147,115 @@ router.post('/', authenticateToken, requireMember, [
       });
     }
 
-    // 创建订单
+    let couponDiscount = 0;
+    let couponId = null;
+    let couponCode = null;
+    let selectedUserCoupon = null;
+
+    if (userCouponId) {
+      selectedUserCoupon = await UserCoupon.findByPk(userCouponId, {
+        include: [{ model: Coupon, as: 'coupon' }],
+        transaction,
+        lock: true
+      });
+
+      if (!selectedUserCoupon) {
+        await transaction.rollback();
+        return res.status(400).json({ message: '优惠券不存在' });
+      }
+
+      if (selectedUserCoupon.userId !== userId) {
+        await transaction.rollback();
+        return res.status(400).json({ message: '无权使用该优惠券' });
+      }
+
+      if (selectedUserCoupon.status !== 'unused') {
+        await transaction.rollback();
+        return res.status(400).json({ message: '优惠券已使用或已过期' });
+      }
+
+      couponDiscount = Coupon.calculateDiscount(selectedUserCoupon.coupon, totalAmount);
+      
+      if (couponDiscount <= 0) {
+        await transaction.rollback();
+        return res.status(400).json({ message: '订单金额不满足优惠券使用条件' });
+      }
+
+      couponId = selectedUserCoupon.couponId;
+      couponCode = selectedUserCoupon.code;
+    }
+
+    let pointsDiscount = 0;
+    let pointsUsed = 0;
+
+    if (pointsToUse > 0) {
+      const userPointsInfo = await PointsService.getUserPointsInfo(userId);
+      
+      if (userPointsInfo.availablePoints < pointsToUse) {
+        await transaction.rollback();
+        return res.status(400).json({ message: '积分不足' });
+      }
+
+      pointsDiscount = PointsService.calculateDiscount(pointsToUse);
+      pointsUsed = pointsToUse;
+
+      if (pointsDiscount <= 0) {
+        await transaction.rollback();
+        return res.status(400).json({ message: '积分使用规则无效' });
+      }
+    }
+
+    let payableAmount = totalAmount - couponDiscount - pointsDiscount;
+    if (payableAmount < 0) payableAmount = 0;
+
     const orderNo = Order.generateOrderNo();
     const order = await Order.create({
       orderNo,
       userId,
       totalAmount,
+      payableAmount,
+      couponId,
+      couponCode,
+      couponDiscount,
+      pointsUsed,
+      pointsDiscount,
+      pointsEarned: 0,
       status: 'pending',
       shippingAddress,
       contactName,
       contactPhone
     }, { transaction });
 
-    // 创建订单明细
     for (const itemData of orderItemsData) {
       await OrderItem.create({
         orderId: order.id,
         ...itemData
       }, { transaction });
 
-      // 减少库存
       const product = await Product.findByPk(itemData.productId, { transaction });
       await product.reduceStock(itemData.quantity, order.id, '订单扣除');
     }
 
-    // 删除购物车项
+    if (selectedUserCoupon) {
+      await selectedUserCoupon.update({
+        status: 'used',
+        usedAt: new Date(),
+        orderId: order.id
+      }, { transaction });
+
+      await selectedUserCoupon.coupon.increment('used_quantity', { transaction });
+    }
+
+    if (pointsUsed > 0) {
+      await PointsService.spendPoints(
+        userId,
+        pointsUsed,
+        'order',
+        String(order.id),
+        `订单${orderNo}使用${pointsUsed}积分抵扣${pointsDiscount}元`
+      );
+    }
+
     await Cart.destroy({
       where: { id: cartItemIds },
       transaction
@@ -245,7 +333,20 @@ router.put('/:id/cancel', authenticateToken, requireMember, [
       return res.status(400).json({ message: '只有待支付订单可以取消' });
     }
 
-    // 取消订单并恢复库存
+    if (order.couponId) {
+      await Coupon.refundCoupon(order.id);
+    }
+
+    if (order.pointsUsed > 0) {
+      await PointsService.refundPoints(
+        userId,
+        order.pointsUsed,
+        'order_cancel',
+        String(order.id),
+        `订单${order.orderNo}取消，退还${order.pointsUsed}积分`
+      );
+    }
+
     await order.cancelWithStockRestore('用户取消');
 
     await transaction.commit();
@@ -268,43 +369,71 @@ router.put('/:id/pay', authenticateToken, requireMember, [
   body('paymentMethod')
     .notEmpty().withMessage('支付方式不能为空')
 ], async (req, res) => {
+  const transaction = await sequelize.transaction();
+  
   try {
     const userId = req.user.id;
     const { id } = req.params;
     const { paymentMethod } = req.body;
 
     const order = await Order.findOne({
-      where: { id, userId }
+      where: { id, userId },
+      include: [{ model: User, as: 'user' }],
+      transaction,
+      lock: true
     });
 
     if (!order) {
+      await transaction.rollback();
       return res.status(404).json({ message: '订单不存在' });
     }
 
     if (order.status !== 'pending') {
+      await transaction.rollback();
       return res.status(400).json({ message: '订单状态不正确，无法支付' });
     }
 
-    // 更新订单状态为已支付
     await order.updateStatus('paid', { paymentMethod });
 
-    // 增加商品销量
     const orderItems = await OrderItem.findAll({
-      where: { orderId: order.id }
+      where: { orderId: order.id },
+      transaction
     });
 
     for (const item of orderItems) {
-      const product = await Product.findByPk(item.productId);
+      const product = await Product.findByPk(item.productId, { transaction });
       if (product) {
-        await product.increment('sales', { by: item.quantity });
+        await product.increment('sales', { by: item.quantity, transaction });
       }
     }
 
+    let pointsEarned = 0;
+    try {
+      const result = await PointsService.earnByRule(
+        userId,
+        'order_points',
+        String(order.id),
+        order.totalAmount
+      );
+      if (result) {
+        pointsEarned = result.pointsEarned;
+        await order.update({ pointsEarned }, { transaction });
+      }
+    } catch (pointsError) {
+      console.error('发放订单积分失败:', pointsError);
+    }
+
+    await transaction.commit();
+
     res.json({
       message: '支付成功',
-      order
+      order: {
+        ...order.toJSON(),
+        pointsEarned
+      }
     });
   } catch (error) {
+    await transaction.rollback();
     console.error('支付订单错误:', error);
     res.status(500).json({ message: '服务器内部错误', error: error.message });
   }
@@ -331,7 +460,6 @@ router.put('/:id/confirm', authenticateToken, requireMember, [
       return res.status(400).json({ message: '只有已发货订单可以确认收货' });
     }
 
-    // 更新订单状态为已完成
     await order.updateStatus('completed');
 
     res.json({

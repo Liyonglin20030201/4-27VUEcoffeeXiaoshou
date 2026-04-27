@@ -5,6 +5,7 @@ const { authenticateToken, requireMember } = require('../middleware/auth');
 const Review = require('../models/Review');
 const Product = require('../models/Product');
 const User = require('../models/User');
+const PointsService = require('../services/PointsService');
 
 router.get('/product/:productId', [
   param('productId')
@@ -120,9 +121,24 @@ router.post('/', authenticateToken, requireMember, [
       status: 1
     });
 
+    let pointsEarned = 0;
+    try {
+      const result = await PointsService.earnByRule(
+        userId,
+        'review',
+        String(review.id)
+      );
+      if (result) {
+        pointsEarned = result.pointsEarned;
+      }
+    } catch (pointsError) {
+      console.error('发放评价积分失败:', pointsError);
+    }
+
     res.status(201).json({
       message: '评价提交成功',
-      review
+      review,
+      pointsEarned
     });
   } catch (error) {
     console.error('提交评价错误:', error);
