@@ -1,7 +1,6 @@
 <template>
   <div class="checkout-page">
     <div class="container">
-      <!-- 面包屑导航 -->
       <el-breadcrumb separator="/" class="breadcrumb">
         <el-breadcrumb-item>
           <router-link to="/">首页</router-link>
@@ -13,7 +12,6 @@
       </el-breadcrumb>
       
       <div class="checkout-content" v-loading="loading">
-        <!-- 收货地址 -->
         <div class="section">
           <div class="section-header">
             <el-icon><Location /></el-icon>
@@ -45,7 +43,29 @@
           </div>
         </div>
         
-        <!-- 商品清单 -->
+        <div class="section">
+          <div class="section-header">
+            <el-icon><Wallet /></el-icon>
+            <span>支付方式</span>
+          </div>
+          <div class="section-body">
+            <el-radio-group v-model="orderForm.paymentMethod" class="payment-methods">
+              <el-radio-button value="wechat">
+                <span class="payment-icon">
+                  <el-icon><ChatDotRound /></el-icon>
+                </span>
+                <span class="payment-text">微信支付</span>
+              </el-radio-button>
+              <el-radio-button value="alipay">
+                <span class="payment-icon">
+                  <el-icon><Brush /></el-icon>
+                </span>
+                <span class="payment-text">支付宝</span>
+              </el-radio-button>
+            </el-radio-group>
+          </div>
+        </div>
+        
         <div class="section">
           <div class="section-header">
             <el-icon><ShoppingCart /></el-icon>
@@ -97,7 +117,6 @@
           </div>
         </div>
         
-        <!-- 订单备注 -->
         <div class="section">
           <div class="section-header">
             <el-icon><Edit /></el-icon>
@@ -109,14 +128,13 @@
               v-model="orderForm.remark"
               type="textarea"
               :rows="2"
-              placeholder="选填，请输入订单备注信息，如：发票信息、特殊要求等"
+              placeholder="选填，请输入订单备注信息"
               maxlength="200"
               show-word-limit
             />
           </div>
         </div>
         
-        <!-- 结算栏 -->
         <div class="summary-section">
           <div class="summary-content">
             <div class="summary-row">
@@ -157,14 +175,92 @@
         </div>
       </div>
     </div>
+
+    <el-dialog
+      v-model="paymentDialogVisible"
+      title="微信支付"
+      width="500px"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+    >
+      <div class="payment-dialog-content">
+        <div class="payment-info">
+          <div class="payment-amount">
+            <span class="label">支付金额</span>
+            <span class="amount">
+              <span class="currency">¥</span>
+              <span class="value">{{ totalAmount.toFixed(2) }}</span>
+            </span>
+          </div>
+          <div class="payment-order">
+            <span class="label">订单号：</span>
+            <span class="value">{{ paymentData?.orderNo }}</span>
+          </div>
+        </div>
+
+        <div class="qrcode-section">
+          <div v-if="paymentData?.qrCode" class="qrcode-wrapper">
+            <div class="qrcode-info">
+              <p>请使用微信扫描二维码支付</p>
+              <p class="timer">二维码有效期：<span class="countdown">{{ countdown }}s</span></p>
+            </div>
+            <div class="qrcode-box">
+              <div class="qrcode-placeholder">
+                <div class="mock-qrcode">
+                  <div class="qrcode-text">
+                    <el-icon><ChatDotRound /></el-icon>
+                  </div>
+                  <div class="qrcode-hint">模拟支付二维码</div>
+                  <div class="qrcode-url" v-if="paymentData?.qrCodeUrl">
+                    {{ paymentData.qrCodeUrl }}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="payment-actions">
+              <el-button type="success" :loading="paying" @click="handleSimulatePay">
+                <el-icon><Check /></el-icon>
+                模拟支付成功
+              </el-button>
+              <el-button @click="handleCancelPayment">取消支付</el-button>
+            </div>
+          </div>
+          <div v-else class="qrcode-loading">
+            <el-icon class="loading-icon"><Loading /></el-icon>
+            <p>正在生成支付二维码...</p>
+          </div>
+        </div>
+
+        <div class="payment-status" v-if="paymentStatus !== 'pending'">
+          <div v-if="paymentStatus === 'success'" class="status-success">
+            <el-icon><CircleCheck /></el-icon>
+            <span>支付成功！</span>
+          </div>
+          <div v-else-if="paymentStatus === 'failed'" class="status-failed">
+            <el-icon><CircleClose /></el-icon>
+            <span>支付失败</span>
+          </div>
+        </div>
+      </div>
+
+      <template #footer>
+        <el-button @click="handleCancelPayment" v-if="paymentStatus === 'pending'">
+          取消支付
+        </el-button>
+        <el-button type="primary" @click="handlePaymentSuccess" v-if="paymentStatus === 'success'">
+          查看订单
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useCartStore, useUserStore } from '@/stores/user'
 import * as orderApi from '@/api/orders'
+import * as paymentApi from '@/api/payments'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const router = useRouter()
@@ -173,14 +269,22 @@ const userStore = useUserStore()
 
 const loading = ref(false)
 const submitting = ref(false)
+const paying = ref(false)
 const orderFormRef = ref(null)
 const discountAmount = ref(0)
+const paymentDialogVisible = ref(false)
+const paymentData = ref(null)
+const paymentStatus = ref('pending')
+const countdown = ref(300)
+let countdownTimer = null
+let pollTimer = null
 
 const orderForm = reactive({
   contactName: '',
   contactPhone: '',
   shippingAddress: '',
-  remark: ''
+  remark: '',
+  paymentMethod: 'wechat'
 })
 
 const orderRules = {
@@ -197,12 +301,10 @@ const orderRules = {
   ]
 }
 
-// 总金额
 const totalAmount = computed(() => {
   return cartStore.selectedTotalAmount - discountAmount.value
 })
 
-// 获取研磨度标签
 const getGrindLabel = (value) => {
   const labels = {
     whole_bean: '整豆',
@@ -215,7 +317,6 @@ const getGrindLabel = (value) => {
   return labels[value] || value
 }
 
-// 获取烘焙度标签
 const getRoastLabel = (value) => {
   const labels = {
     light: '浅度烘焙',
@@ -226,7 +327,6 @@ const getRoastLabel = (value) => {
   return labels[value] || value
 }
 
-// 计算商品小计
 const getItemSubtotal = (item) => {
   const productPrice = item.product?.price || 0
   const priceAdjustment = item.priceAdjustment || 0
@@ -234,13 +334,70 @@ const getItemSubtotal = (item) => {
   return ((productPrice + priceAdjustment) * quantity).toFixed(2)
 }
 
-// 提交订单
+const startCountdown = () => {
+  countdown.value = 300
+  if (countdownTimer) clearInterval(countdownTimer)
+  
+  countdownTimer = setInterval(() => {
+    if (countdown.value > 0) {
+      countdown.value--
+    } else {
+      clearInterval(countdownTimer)
+      paymentStatus.value = 'failed'
+      ElMessage.warning('支付超时')
+    }
+  }, 1000)
+}
+
+const startPolling = () => {
+  if (pollTimer) clearInterval(pollTimer)
+  
+  pollTimer = setInterval(async () => {
+    if (!paymentData.value?.paymentNo) return
+    
+    try {
+      const response = await paymentApi.getPaymentStatus(paymentData.value.paymentNo)
+      const status = response.data.payment?.status
+      
+      if (status === 'success') {
+        clearInterval(pollTimer)
+        paymentStatus.value = 'success'
+        ElMessage.success('支付成功')
+      } else if (status === 'failed') {
+        clearInterval(pollTimer)
+        paymentStatus.value = 'failed'
+        ElMessage.error('支付失败')
+      }
+    } catch (error) {
+      console.error('轮询支付状态失败:', error)
+    }
+  }, 3000)
+}
+
+const createPayment = async (orderId) => {
+  try {
+    const response = await paymentApi.createPayment({
+      orderId,
+      paymentMethod: orderForm.paymentMethod
+    })
+    
+    paymentData.value = response.data.payment
+    paymentStatus.value = 'pending'
+    
+    startCountdown()
+    startPolling()
+  } catch (error) {
+    console.error('创建支付失败:', error)
+    ElMessage.error('创建支付失败')
+    paymentDialogVisible.value = false
+  }
+}
+
 const handleSubmit = async () => {
   if (!orderFormRef.value) return
   
   await orderFormRef.value.validate(async (valid) => {
     if (valid) {
-      // 检查购物车是否为空
       if (cartStore.selectedIds.length === 0) {
         ElMessage.warning('请选择要结算的商品')
         return
@@ -259,22 +416,30 @@ const handleSubmit = async () => {
         
         submitting.value = true
         
-        // 创建订单
         const response = await orderApi.createOrder({
           ...orderForm,
           cartItemIds: cartStore.selectedIds
         })
         
-        // 刷新购物车
+        const orderId = response.data.order?.id
+        const orderNo = response.data.order?.orderNo
+        
+        paymentData.value = {
+          orderNo,
+          qrCode: 'mock_qr_code',
+          qrCodeUrl: `/api/v1/payments/qrcode/MOCK_${orderNo}`
+        }
+        
+        paymentDialogVisible.value = true
+        paymentStatus.value = 'pending'
+        startCountdown()
+        
         await cartStore.fetchCart()
         
         ElMessage.success('订单创建成功')
         
-        // 跳转到订单详情或订单列表
-        if (response.data.order?.id) {
-          router.push(`/orders/${response.data.order.id}`)
-        } else {
-          router.push('/orders')
+        if (orderId) {
+          await createPayment(orderId)
         }
       } catch (error) {
         if (error !== 'cancel') {
@@ -289,12 +454,71 @@ const handleSubmit = async () => {
   })
 }
 
+const handleSimulatePay = async () => {
+  if (!paymentData.value?.paymentNo) {
+    ElMessage.warning('支付单号不存在')
+    return
+  }
+
+  paying.value = true
+  try {
+    await paymentApi.payOrder(paymentData.value.paymentNo)
+    
+    clearInterval(countdownTimer)
+    clearInterval(pollTimer)
+    
+    paymentStatus.value = 'success'
+    ElMessage.success('支付成功')
+  } catch (error) {
+    console.error('模拟支付失败:', error)
+    ElMessage.error('支付失败')
+  } finally {
+    paying.value = false
+  }
+}
+
+const handleCancelPayment = () => {
+  try {
+    ElMessageBox.confirm(
+      '确定要取消支付吗？订单将保留，您可以在订单列表中继续支付。',
+      '取消支付',
+      {
+        confirmButtonText: '确定取消',
+        cancelButtonText: '继续支付',
+        type: 'warning'
+      }
+    ).then(() => {
+      clearInterval(countdownTimer)
+      clearInterval(pollTimer)
+      paymentDialogVisible.value = false
+      router.push('/orders')
+    }).catch(() => {
+    })
+  } catch (error) {
+    if (error === 'cancel') return
+    console.error('取消支付失败:', error)
+  }
+}
+
+const handlePaymentSuccess = () => {
+  paymentDialogVisible.value = false
+  if (paymentData.value?.orderNo) {
+    router.push('/orders')
+  } else {
+    router.push('/')
+  }
+}
+
 onMounted(() => {
-  // 检查购物车是否为空
   if (cartStore.selectedIds.length === 0) {
     ElMessage.warning('请先选择要结算的商品')
     router.push('/cart')
   }
+})
+
+onUnmounted(() => {
+  if (countdownTimer) clearInterval(countdownTimer)
+  if (pollTimer) clearInterval(pollTimer)
 })
 </script>
 
@@ -323,7 +547,6 @@ onMounted(() => {
   margin: 0 auto;
 }
 
-// 区块
 .section {
   background: #fff;
   border-radius: 8px;
@@ -363,7 +586,38 @@ onMounted(() => {
   }
 }
 
-// 商品清单
+.payment-methods {
+  :deep(.el-radio-button__inner) {
+    padding: 15px 30px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-radius: 8px;
+    margin-right: 15px;
+    border: 2px solid #e5e5e5;
+    
+    .payment-icon {
+      font-size: 20px;
+      color: #666;
+    }
+    
+    .payment-text {
+      font-size: 14px;
+    }
+  }
+  
+  :deep(.el-radio-button.is-active .el-radio-button__inner) {
+    background: #fff;
+    border-color: #07c160;
+    color: #333;
+    box-shadow: 0 0 0 2px rgba(7, 193, 96, 0.2);
+    
+    .payment-icon {
+      color: #07c160;
+    }
+  }
+}
+
 .product-list {
   .product-header {
     display: flex;
@@ -459,7 +713,6 @@ onMounted(() => {
   }
 }
 
-// 结算栏
 .summary-section {
   background: #fff;
   border-radius: 8px;
@@ -540,6 +793,163 @@ onMounted(() => {
       color: #666;
       border-color: #ddd;
     }
+  }
+}
+
+.payment-dialog-content {
+  text-align: center;
+  
+  .payment-info {
+    margin-bottom: 20px;
+    padding: 20px;
+    background: #f9f9f9;
+    border-radius: 8px;
+    
+    .payment-amount {
+      margin-bottom: 10px;
+      
+      .label {
+        font-size: 14px;
+        color: #666;
+        margin-right: 10px;
+      }
+      
+      .amount {
+        .currency {
+          font-size: 16px;
+          color: #f56c6c;
+        }
+        
+        .value {
+          font-size: 32px;
+          font-weight: bold;
+          color: #f56c6c;
+        }
+      }
+    }
+    
+    .payment-order {
+      font-size: 13px;
+      color: #999;
+      
+      .label {
+        margin-right: 5px;
+      }
+    }
+  }
+  
+  .qrcode-section {
+    .qrcode-loading {
+      padding: 40px;
+      
+      .loading-icon {
+        font-size: 40px;
+        color: #409eff;
+        animation: rotate 1s linear infinite;
+      }
+      
+      p {
+        margin-top: 15px;
+        color: #666;
+      }
+    }
+    
+    .qrcode-wrapper {
+      .qrcode-info {
+        margin-bottom: 15px;
+        
+        p {
+          margin: 5px 0;
+          color: #666;
+          
+          &.timer {
+            .countdown {
+              color: #f56c6c;
+              font-weight: bold;
+            }
+          }
+        }
+      }
+      
+      .qrcode-box {
+        display: flex;
+        justify-content: center;
+        margin-bottom: 20px;
+        
+        .qrcode-placeholder {
+          .mock-qrcode {
+            width: 200px;
+            height: 200px;
+            border: 1px solid #e5e5e5;
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: #fafafa;
+            
+            .qrcode-text {
+              font-size: 48px;
+              color: #07c160;
+              margin-bottom: 10px;
+            }
+            
+            .qrcode-hint {
+              font-size: 12px;
+              color: #999;
+              margin-bottom: 10px;
+            }
+            
+            .qrcode-url {
+              font-size: 10px;
+              color: #ccc;
+              word-break: break-all;
+              padding: 0 10px;
+            }
+          }
+        }
+      }
+      
+      .payment-actions {
+        display: flex;
+        justify-content: center;
+        gap: 15px;
+      }
+    }
+  }
+  
+  .payment-status {
+    padding: 20px;
+    
+    .status-success,
+    .status-failed {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      font-size: 18px;
+      
+      .el-icon {
+        font-size: 24px;
+      }
+    }
+    
+    .status-success {
+      color: #67c23a;
+    }
+    
+    .status-failed {
+      color: #f56c6c;
+    }
+  }
+}
+
+@keyframes rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
   }
 }
 </style>

@@ -9,6 +9,7 @@ const OrderItem = require('../models/OrderItem');
 const User = require('../models/User');
 const InventoryLog = require('../models/InventoryLog');
 const sequelize = require('../config/database');
+const emailService = require('../services/emailService');
 
 // ============ 商品管理 ============
 
@@ -352,7 +353,14 @@ router.put('/orders/:id/ship', authenticateToken, requireAdmin, [
   try {
     const { id } = req.params;
 
-    const order = await Order.findByPk(id);
+    const order = await Order.findByPk(id, {
+      include: [
+        {
+          model: User,
+          as: 'user'
+        }
+      ]
+    });
 
     if (!order) {
       return res.status(404).json({ message: '订单不存在' });
@@ -363,6 +371,15 @@ router.put('/orders/:id/ship', authenticateToken, requireAdmin, [
     }
 
     await order.updateStatus('shipped');
+
+    if (order.user && order.user.email) {
+      try {
+        await emailService.sendOrderShippedNotification(order.user, order);
+        console.log(`发货邮件已发送: ${order.user.email}`);
+      } catch (emailError) {
+        console.error('发送发货邮件失败:', emailError);
+      }
+    }
 
     res.json({
       message: '发货成功',

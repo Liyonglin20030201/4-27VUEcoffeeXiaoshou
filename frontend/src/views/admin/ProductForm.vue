@@ -84,13 +84,44 @@
         </el-row>
 
         <el-form-item label="商品图片">
-          <el-input v-model="form.image" placeholder="请输入图片URL" />
-          <div class="image-preview" v-if="form.image">
-            <el-image
-              :src="form.image"
-              :preview-src-list="[form.image]"
-              fit="contain"
-              class="preview-image"
+          <div class="upload-section">
+            <el-upload
+              class="image-uploader"
+              :action="uploadAction"
+              :headers="uploadHeaders"
+              :on-success="handleUploadSuccess"
+              :on-error="handleUploadError"
+              :before-upload="beforeUpload"
+              :show-file-list="false"
+              accept="image/*"
+              :limit="1"
+            >
+              <div v-if="form.image" class="image-preview-wrapper">
+                <el-image
+                  :src="form.image"
+                  :preview-src-list="[form.image]"
+                  fit="cover"
+                  class="preview-image"
+                />
+                <div class="image-actions">
+                  <el-button type="primary" link size="small" @click.stop="handleRemoveImage">
+                    <el-icon><Delete /></el-icon>
+                    更换
+                  </el-button>
+                </div>
+              </div>
+              <div v-else class="upload-placeholder">
+                <el-icon class="upload-icon"><Plus /></el-icon>
+                <span class="upload-text">上传图片</span>
+                <span class="upload-hint">点击或拖拽上传</span>
+              </div>
+            </el-upload>
+            
+            <el-input 
+              v-model="form.image" 
+              placeholder="或输入图片URL" 
+              class="image-url-input"
+              @change="handleImageUrlChange"
             />
           </div>
         </el-form-item>
@@ -130,6 +161,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import * as adminApi from '@/api/admin'
+import * as uploadApi from '@/api/upload'
 import { ElMessage } from 'element-plus'
 
 const route = useRoute()
@@ -138,6 +170,11 @@ const router = useRouter()
 const formRef = ref(null)
 const submitting = ref(false)
 const categories = ref([])
+
+const uploadAction = '/api/v1/upload/image'
+const uploadHeaders = computed(() => ({
+  'Authorization': `Bearer ${localStorage.getItem('token') || ''}`
+}))
 
 const isEdit = computed(() => !!route.params.id)
 
@@ -166,6 +203,41 @@ const rules = {
   stock: [
     { required: true, message: '请输入库存数量', trigger: 'blur' }
   ]
+}
+
+const beforeUpload = (file) => {
+  const isImage = file.type.startsWith('image/')
+  if (!isImage) {
+    ElMessage.error('只能上传图片文件')
+    return false
+  }
+  const isLt5M = file.size / 1024 / 1024 < 5
+  if (!isLt5M) {
+    ElMessage.error('图片大小不能超过5MB')
+    return false
+  }
+  return true
+}
+
+const handleUploadSuccess = (response, file, fileList) => {
+  if (response && response.file && response.file.url) {
+    form.image = response.file.url
+    ElMessage.success('图片上传成功')
+  } else {
+    ElMessage.error('上传失败')
+  }
+}
+
+const handleUploadError = (error, file, fileList) => {
+  console.error('上传失败:', error)
+  ElMessage.error('图片上传失败')
+}
+
+const handleRemoveImage = () => {
+  form.image = ''
+}
+
+const handleImageUrlChange = () => {
 }
 
 const fetchCategories = async () => {
@@ -253,15 +325,87 @@ onMounted(() => {
     max-width: 800px;
   }
 
-  .image-preview {
-    margin-top: 15px;
+  .upload-section {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+  }
+
+  .image-uploader {
+    width: 200px;
+    height: 200px;
+
+    :deep(.el-upload) {
+      width: 100%;
+      height: 100%;
+    }
+  }
+
+  .image-preview-wrapper {
+    position: relative;
+    width: 200px;
+    height: 200px;
+    border: 1px dashed #d9d9d9;
+    border-radius: 6px;
+    overflow: hidden;
 
     .preview-image {
-      width: 200px;
-      height: 200px;
-      border: 1px solid #ddd;
-      border-radius: 4px;
+      width: 100%;
+      height: 100%;
     }
+
+    .image-actions {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: rgba(0, 0, 0, 0.6);
+      padding: 8px;
+      display: flex;
+      justify-content: center;
+
+      .el-button {
+        color: #fff;
+      }
+    }
+  }
+
+  .upload-placeholder {
+    width: 200px;
+    height: 200px;
+    border: 1px dashed #d9d9d9;
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: border-color 0.3s;
+
+    &:hover {
+      border-color: #409eff;
+    }
+
+    .upload-icon {
+      font-size: 28px;
+      color: #8c939d;
+      margin-bottom: 8px;
+    }
+
+    .upload-text {
+      font-size: 14px;
+      color: #606266;
+      margin-bottom: 4px;
+    }
+
+    .upload-hint {
+      font-size: 12px;
+      color: #909399;
+    }
+  }
+
+  .image-url-input {
+    max-width: 400px;
   }
 }
 </style>

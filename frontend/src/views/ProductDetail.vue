@@ -1,7 +1,6 @@
 <template>
   <div class="product-detail-page">
     <div class="container">
-      <!-- 面包屑导航 -->
       <el-breadcrumb separator="/" class="breadcrumb">
         <el-breadcrumb-item>
           <router-link to="/">首页</router-link>
@@ -16,7 +15,6 @@
         </el-breadcrumb-item>
       </el-breadcrumb>
       
-      <!-- 商品详情主内容 -->
       <div class="product-detail" v-loading="loading">
         <div class="product-gallery">
           <div class="main-image">
@@ -61,9 +59,15 @@
               <span class="spec-label">商品编号</span>
               <span class="spec-value">#{{ product?.id }}</span>
             </div>
+            <div class="spec-item" v-if="ratingInfo?.totalCount > 0">
+              <span class="spec-label">评分</span>
+              <span class="spec-value rating-score">
+                <el-rate v-model="starRating" disabled show-score text-color="#ff9900" score-template="{value}分" />
+                <span class="review-count">({{ ratingInfo.totalCount }}人评价)</span>
+              </span>
+            </div>
           </div>
           
-          <!-- 个性化选择：研磨度 -->
           <div class="product-options" v-if="options?.grind?.length > 0">
             <div class="option-section">
               <span class="option-label">研磨度：</span>
@@ -84,7 +88,6 @@
             </div>
           </div>
           
-          <!-- 个性化选择：烘焙度 -->
           <div class="product-options" v-if="options?.roast?.length > 0">
             <div class="option-section">
               <span class="option-label">烘焙度：</span>
@@ -105,7 +108,6 @@
             </div>
           </div>
           
-          <!-- 数量选择 -->
           <div class="quantity-section">
             <span class="quantity-label">数量：</span>
             <el-input-number
@@ -119,7 +121,6 @@
             </span>
           </div>
           
-          <!-- 操作按钮 -->
           <div class="action-buttons">
             <el-button 
               type="primary" 
@@ -154,7 +155,6 @@
             </el-button>
           </div>
           
-          <!-- 服务保障 -->
           <div class="service-guarantee">
             <div class="guarantee-item">
               <el-icon><Promotion /></el-icon>
@@ -176,7 +176,6 @@
         </div>
       </div>
       
-      <!-- 商品详情标签页 -->
       <div class="product-tabs">
         <el-tabs v-model="activeTab">
           <el-tab-pane label="商品详情" name="detail">
@@ -217,10 +216,84 @@
               </el-table>
             </div>
           </el-tab-pane>
-          <el-tab-pane label="用户评价" name="reviews">
-            <div class="tab-content empty-reviews">
-              <el-icon><ChatDotRound /></el-icon>
-              <p>暂无评价</p>
+          <el-tab-pane :label="`用户评价(${ratingInfo?.totalCount || 0})`" name="reviews">
+            <div class="tab-content">
+              <div class="reviews-header" v-if="ratingInfo?.totalCount > 0">
+                <div class="rating-summary">
+                  <span class="avg-rating">{{ ratingInfo.avgRating || 0 }}</span>
+                  <span class="rating-text">分</span>
+                  <el-rate v-model="starRating" disabled />
+                  <span class="review-count">共 {{ ratingInfo.totalCount }} 人评价</span>
+                </div>
+              </div>
+              
+              <div class="review-form-section" v-if="userStore.isLoggedIn && canReview">
+                <div class="form-header">
+                  <h4>发表评价</h4>
+                  <span class="form-hint">您已购买此商品，可发表真实评价</span>
+                </div>
+                <el-form :model="reviewForm" label-position="top">
+                  <el-form-item label="评分">
+                    <el-rate 
+                      v-model="reviewForm.rating" 
+                      show-score 
+                      text-color="#ff9900"
+                      class="review-rating"
+                    />
+                  </el-form-item>
+                  <el-form-item label="评价内容">
+                    <el-input
+                      v-model="reviewForm.content"
+                      type="textarea"
+                      :rows="4"
+                      placeholder="分享您对这款商品的使用体验..."
+                      maxlength="500"
+                      show-word-limit
+                    />
+                  </el-form-item>
+                  <el-form-item>
+                    <el-button 
+                      type="primary" 
+                      @click="handleSubmitReview"
+                      :loading="submittingReview"
+                    >
+                      提交评价
+                    </el-button>
+                  </el-form-item>
+                </el-form>
+              </div>
+              
+              <div class="review-list">
+                <div class="review-item" v-for="review in reviews" :key="review.id">
+                  <div class="review-header">
+                    <el-avatar :size="40" :src="review.user?.avatar">
+                      <el-icon><UserFilled /></el-icon>
+                    </el-avatar>
+                    <div class="review-user-info">
+                      <span class="username">{{ review.isAnonymous ? '匿名用户' : review.user?.username }}</span>
+                      <el-rate v-model="review.rating" disabled show-text text-color="#ff9900" />
+                    </div>
+                    <span class="review-time">{{ formatDate(review.created_at) }}</span>
+                  </div>
+                  <div class="review-content">
+                    {{ review.content }}
+                  </div>
+                </div>
+                
+                <el-empty v-if="reviews.length === 0 && !loadingReviews" description="暂无评价，快来发表第一条评价吧！" />
+                
+                <el-pagination
+                  v-if="reviewPagination.total > 0"
+                  v-model:current-page="reviewPagination.page"
+                  v-model:page-size="reviewPagination.limit"
+                  :page-sizes="[5, 10, 20]"
+                  :total="reviewPagination.total"
+                  layout="prev, pager, next"
+                  @size-change="fetchReviews"
+                  @current-change="fetchReviews"
+                  class="review-pagination"
+                />
+              </div>
             </div>
           </el-tab-pane>
         </el-tabs>
@@ -236,6 +309,7 @@ import { useUserStore, useCartStore } from '@/stores/user'
 import * as productApi from '@/api/products'
 import * as cartApi from '@/api/cart'
 import * as favoriteApi from '@/api/favorites'
+import * as reviewApi from '@/api/reviews'
 import { ElMessage } from 'element-plus'
 
 const route = useRoute()
@@ -243,33 +317,26 @@ const router = useRouter()
 const userStore = useUserStore()
 const cartStore = useCartStore()
 
-// 商品数据
 const product = ref(null)
 const options = ref({ grind: [], roast: [] })
 const loading = ref(false)
 const activeTab = ref('detail')
 
-// 选择的选项
 const selectedOptions = reactive({
   grind: 'whole_bean',
   roast: 'medium'
 })
 
-// 数量
 const quantity = ref(1)
 
-// 加载状态
 const addToCartLoading = ref(false)
 const favoriteLoading = ref(false)
 
-// 收藏状态
 const isFavorite = ref(false)
 
-// 计算当前选中的价格调整
 const currentPriceAdjustment = computed(() => {
   let totalAdjustment = 0
   
-  // 研磨度价格调整
   if (options.value.grind?.length > 0) {
     const grindOption = options.value.grind.find(o => o.optionValue === selectedOptions.grind)
     if (grindOption && grindOption.priceAdjustment) {
@@ -277,7 +344,6 @@ const currentPriceAdjustment = computed(() => {
     }
   }
   
-  // 烘焙度价格调整
   if (options.value.roast?.length > 0) {
     const roastOption = options.value.roast.find(o => o.optionValue === selectedOptions.roast)
     if (roastOption && roastOption.priceAdjustment) {
@@ -288,13 +354,11 @@ const currentPriceAdjustment = computed(() => {
   return totalAdjustment
 })
 
-// 计算显示价格（基础价 + 调整价）
 const displayPrice = computed(() => {
   if (!product.value) return 0
   return parseFloat(product.value.price) + currentPriceAdjustment.value
 })
 
-// 规格参数数据
 const specsData = computed(() => {
   if (!product.value) return []
   
@@ -307,7 +371,101 @@ const specsData = computed(() => {
   ]
 })
 
-// 获取商品详情
+const reviews = ref([])
+const ratingInfo = ref({ avgRating: 0, totalCount: 0 })
+const starRating = ref(0)
+const canReview = ref(false)
+const loadingReviews = ref(false)
+const submittingReview = ref(false)
+
+const reviewPagination = reactive({
+  page: 1,
+  limit: 10,
+  total: 0
+})
+
+const reviewForm = reactive({
+  rating: 5,
+  content: ''
+})
+
+const formatDate = (date) => {
+  if (!date) return ''
+  const d = new Date(date)
+  return d.toLocaleDateString('zh-CN')
+}
+
+const fetchReviews = async () => {
+  if (!route.params.id) return
+  
+  loadingReviews.value = true
+  try {
+    const response = await reviewApi.getProductReviews(route.params.id, {
+      page: reviewPagination.page,
+      limit: reviewPagination.limit
+    })
+    
+    reviews.value = response.data.reviews || []
+    ratingInfo.value = response.data.rating || { avgRating: 0, totalCount: 0 }
+    starRating.value = parseFloat(ratingInfo.value.avgRating) || 0
+    reviewPagination.total = response.data.pagination?.total || 0
+  } catch (error) {
+    console.error('获取评价列表失败:', error)
+  } finally {
+    loadingReviews.value = false
+  }
+}
+
+const checkReviewPermission = async () => {
+  if (!userStore.isLoggedIn || !route.params.id) {
+    canReview.value = false
+    return
+  }
+  
+  try {
+    const response = await reviewApi.checkReviewPermission(route.params.id)
+    canReview.value = response.data.canReview
+  } catch (error) {
+    console.error('检查评价权限失败:', error)
+    canReview.value = false
+  }
+}
+
+const handleSubmitReview = async () => {
+  if (!reviewForm.content || reviewForm.content.trim() === '') {
+    ElMessage.warning('请输入评价内容')
+    return
+  }
+  
+  if (reviewForm.content.trim().length < 5) {
+    ElMessage.warning('评价内容至少5个字符')
+    return
+  }
+  
+  submittingReview.value = true
+  try {
+    await reviewApi.createReview({
+      productId: product.value.id,
+      rating: reviewForm.rating,
+      content: reviewForm.content
+    })
+    
+    ElMessage.success('评价提交成功')
+    
+    reviewForm.rating = 5
+    reviewForm.content = ''
+    
+    canReview.value = false
+    fetchReviews()
+  } catch (error) {
+    console.error('提交评价失败:', error)
+    const message = error.response?.data?.message || '提交失败'
+    ElMessage.error(message)
+  } finally {
+    submittingReview.value = false
+  }
+}
+
 const fetchProductDetail = async (id) => {
   loading.value = true
   try {
@@ -315,7 +473,6 @@ const fetchProductDetail = async (id) => {
     product.value = response.data.product
     options.value = response.data.options || { grind: [], roast: [] }
     
-    // 设置默认选项
     if (options.value.grind?.length > 0) {
       selectedOptions.grind = options.value.grind[0].optionValue
     }
@@ -323,10 +480,12 @@ const fetchProductDetail = async (id) => {
       selectedOptions.roast = options.value.roast[0].optionValue
     }
     
-    // 如果已登录，检查是否已收藏
     if (userStore.isLoggedIn) {
       checkFavoriteStatus(id)
+      checkReviewPermission()
     }
+    
+    fetchReviews()
   } catch (error) {
     console.error('获取商品详情失败:', error)
     ElMessage.error('获取商品详情失败')
@@ -335,7 +494,6 @@ const fetchProductDetail = async (id) => {
   }
 }
 
-// 检查收藏状态
 const checkFavoriteStatus = async (productId) => {
   try {
     const response = await favoriteApi.checkFavorite(productId)
@@ -345,7 +503,6 @@ const checkFavoriteStatus = async (productId) => {
   }
 }
 
-// 添加到购物车
 const handleAddToCart = async () => {
   if (!userStore.isLoggedIn) {
     ElMessage.warning('请先登录')
@@ -374,7 +531,6 @@ const handleAddToCart = async () => {
   }
 }
 
-// 立即购买
 const handleBuyNow = async () => {
   if (!userStore.isLoggedIn) {
     ElMessage.warning('请先登录')
@@ -382,12 +538,10 @@ const handleBuyNow = async () => {
     return
   }
   
-  // 先添加到购物车，然后跳转到购物车
   await handleAddToCart()
   router.push('/cart')
 }
 
-// 切换收藏
 const handleToggleFavorite = async () => {
   if (!userStore.isLoggedIn) {
     ElMessage.warning('请先登录')
@@ -409,15 +563,25 @@ const handleToggleFavorite = async () => {
   }
 }
 
-// 监听路由参数变化
 watch(
   () => route.params.id,
   (id) => {
     if (id) {
+      reviews.value = []
+      reviewPagination.page = 1
       fetchProductDetail(id)
     }
   },
   { immediate: true }
+)
+
+watch(
+  () => activeTab.value,
+  (tab) => {
+    if (tab === 'reviews' && reviews.value.length === 0) {
+      fetchReviews()
+    }
+  }
 )
 
 onMounted(() => {
@@ -448,7 +612,6 @@ onMounted(() => {
   }
 }
 
-// 商品详情主内容
 .product-detail {
   display: flex;
   gap: 40px;
@@ -565,11 +728,21 @@ onMounted(() => {
         &.out-of-stock {
           color: #f56c6c;
         }
+        
+        &.rating-score {
+          display: flex;
+          align-items: center;
+          
+          .review-count {
+            font-size: 12px;
+            color: #999;
+            margin-left: 5px;
+          }
+        }
       }
     }
   }
   
-  // 商品选项
   .product-options {
     margin-bottom: 20px;
     
@@ -602,7 +775,6 @@ onMounted(() => {
     }
   }
   
-  // 数量选择
   .quantity-section {
     display: flex;
     align-items: center;
@@ -622,7 +794,6 @@ onMounted(() => {
     }
   }
   
-  // 操作按钮
   .action-buttons {
     display: flex;
     gap: 15px;
@@ -659,7 +830,6 @@ onMounted(() => {
     }
   }
   
-  // 服务保障
   .service-guarantee {
     display: flex;
     gap: 30px;
@@ -678,7 +848,6 @@ onMounted(() => {
   }
 }
 
-// 标签页
 .product-tabs {
   background: #fff;
   border-radius: 8px;
@@ -734,6 +903,112 @@ onMounted(() => {
         strong {
           color: #333;
         }
+      }
+    }
+    
+    .reviews-header {
+      margin-bottom: 20px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid #e5e5e5;
+      
+      .rating-summary {
+        display: flex;
+        align-items: center;
+        
+        .avg-rating {
+          font-size: 36px;
+          font-weight: bold;
+          color: #f56c6c;
+          margin-right: 5px;
+        }
+        
+        .rating-text {
+          font-size: 14px;
+          color: #666;
+          margin-right: 10px;
+        }
+        
+        .review-count {
+          font-size: 14px;
+          color: #999;
+          margin-left: 10px;
+        }
+      }
+    }
+    
+    .review-form-section {
+      background: #f9f9f9;
+      padding: 20px;
+      border-radius: 8px;
+      margin-bottom: 20px;
+      
+      .form-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 15px;
+        
+        h4 {
+          margin: 0;
+          font-size: 16px;
+          color: #333;
+        }
+        
+        .form-hint {
+          font-size: 12px;
+          color: #999;
+        }
+      }
+      
+      .review-rating {
+        font-size: 20px;
+      }
+    }
+    
+    .review-list {
+      .review-item {
+        padding: 20px 0;
+        border-bottom: 1px dashed #e5e5e5;
+        
+        &:last-child {
+          border-bottom: none;
+        }
+        
+        .review-header {
+          display: flex;
+          align-items: center;
+          margin-bottom: 10px;
+          
+          .review-user-info {
+            flex: 1;
+            margin-left: 15px;
+            
+            .username {
+              display: block;
+              font-size: 14px;
+              color: #333;
+              margin-bottom: 5px;
+            }
+          }
+          
+          .review-time {
+            font-size: 12px;
+            color: #999;
+          }
+        }
+        
+        .review-content {
+          font-size: 14px;
+          color: #666;
+          line-height: 1.8;
+          padding-left: 55px;
+        }
+      }
+      
+      .review-pagination {
+        margin-top: 20px;
+        justify-content: center;
+        display: flex;
       }
     }
     
