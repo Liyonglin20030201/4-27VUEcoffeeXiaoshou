@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { body, param, query } = require('express-validator');
 const { authenticateToken, requireAdmin } = require('../middleware/auth');
+const { logProducts, logOrders, logCategories, logUsers } = require('../middleware/logMiddleware');
 const Product = require('../models/Product');
 const Category = require('../models/Category');
 const Order = require('../models/Order');
@@ -78,7 +79,7 @@ router.get('/products', authenticateToken, requireAdmin, [
 });
 
 // 创建商品
-router.post('/products', authenticateToken, requireAdmin, [
+router.post('/products', authenticateToken, requireAdmin, logProducts('create'), [
   body('name')
     .notEmpty().withMessage('商品名称不能为空'),
   body('price')
@@ -125,7 +126,7 @@ router.post('/products', authenticateToken, requireAdmin, [
 });
 
 // 更新商品
-router.put('/products/:id', authenticateToken, requireAdmin, [
+router.put('/products/:id', authenticateToken, requireAdmin, logProducts('update'), [
   param('id')
     .isInt({ min: 1 }).withMessage('商品ID必须是正整数'),
   body('name')
@@ -179,7 +180,7 @@ router.put('/products/:id', authenticateToken, requireAdmin, [
 });
 
 // 删除商品
-router.delete('/products/:id', authenticateToken, requireAdmin, [
+router.delete('/products/:id', authenticateToken, requireAdmin, logProducts('delete'), [
   param('id')
     .isInt({ min: 1 }).withMessage('商品ID必须是正整数')
 ], async (req, res) => {
@@ -305,7 +306,7 @@ router.get('/orders/:id', authenticateToken, requireAdmin, [
 });
 
 // 更新订单状态（后台）
-router.put('/orders/:id/status', authenticateToken, requireAdmin, [
+router.put('/orders/:id/status', authenticateToken, requireAdmin, logOrders('update_status'), [
   param('id')
     .isInt({ min: 1 }).withMessage('订单ID必须是正整数'),
   body('status')
@@ -346,7 +347,7 @@ router.put('/orders/:id/status', authenticateToken, requireAdmin, [
 });
 
 // 发货
-router.put('/orders/:id/ship', authenticateToken, requireAdmin, [
+router.put('/orders/:id/ship', authenticateToken, requireAdmin, logOrders('ship'), [
   param('id')
     .isInt({ min: 1 }).withMessage('订单ID必须是正整数')
 ], async (req, res) => {

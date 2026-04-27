@@ -1,4 +1,4 @@
-const { DataTypes, Model } = require('sequelize');
+const { DataTypes, Model, Op } = require('sequelize');
 const sequelize = require('../config/database');
 const User = require('./User');
 
@@ -18,6 +18,28 @@ class PointsLog extends Model {
       limit: parseInt(limit),
       offset
     });
+  }
+
+  // 检查用户今日是否已获得登录积分
+  static async hasTodayLoginPoints(userId) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+
+    const count = await PointsLog.count({
+      where: {
+        userId,
+        sourceType: 'login',
+        type: 'earn',
+        created_at: {
+          [Op.gte]: today,
+          [Op.lt]: tomorrow
+        }
+      }
+    });
+
+    return count > 0;
   }
 }
 

@@ -5,6 +5,7 @@ const jwt = require('jsonwebtoken');
 const { body, validationResult } = require('express-validator');
 const User = require('../models/User');
 const PointsService = require('../services/PointsService');
+const PointsLog = require('../models/PointsLog');
 const { authenticateToken } = require('../middleware/auth');
 
 // 用户注册
@@ -119,6 +120,16 @@ router.post('/login', [
     const isPasswordValid = await user.validatePassword(password);
     if (!isPasswordValid) {
       return res.status(401).json({ message: '用户名或密码错误' });
+    }
+
+    // 发放登录积分（每日一次）
+    try {
+      const hasTodayLoginPoints = await PointsLog.hasTodayLoginPoints(user.id);
+      if (!hasTodayLoginPoints) {
+        await PointsService.earnByRule(user.id, 'login', null);
+      }
+    } catch (pointsError) {
+      console.error('发放登录积分失败:', pointsError);
     }
 
     // 生成JWT令牌

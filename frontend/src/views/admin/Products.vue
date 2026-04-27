@@ -25,10 +25,16 @@
       <template #header>
         <div class="card-header">
           <span>商品列表</span>
-          <el-button type="primary" @click="handleAdd">
-            <el-icon><Plus /></el-icon>
-            添加商品
-          </el-button>
+          <div class="header-actions">
+            <el-button type="success" @click="handleExport" :loading="exporting">
+              <el-icon><Download /></el-icon>
+              导出Excel
+            </el-button>
+            <el-button type="primary" @click="handleAdd">
+              <el-icon><Plus /></el-icon>
+              添加商品
+            </el-button>
+          </div>
         </div>
       </template>
 
@@ -118,11 +124,13 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import * as adminApi from '@/api/admin'
+import * as exportApi from '@/api/export'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const router = useRouter()
 
 const loading = ref(false)
+const exporting = ref(false)
 const products = ref([])
 
 const searchForm = reactive({
@@ -228,6 +236,29 @@ const handleDelete = async (row) => {
   }
 }
 
+const handleExport = async () => {
+  exporting.value = true
+  try {
+    const params = {}
+    if (searchForm.keyword) {
+      params.keyword = searchForm.keyword
+    }
+    if (searchForm.status !== null) {
+      params.status = searchForm.status
+    }
+
+    const response = await exportApi.exportProducts(params)
+    const timestamp = new Date().toISOString().slice(0, 10)
+    exportApi.handleExport(response, `商品列表_${timestamp}.xlsx`)
+    ElMessage.success('导出成功')
+  } catch (error) {
+    console.error('导出失败:', error)
+    ElMessage.error('导出失败')
+  } finally {
+    exporting.value = false
+  }
+}
+
 onMounted(() => {
   fetchProducts()
 })
@@ -244,6 +275,11 @@ onMounted(() => {
       display: flex;
       justify-content: space-between;
       align-items: center;
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 10px;
     }
   }
 

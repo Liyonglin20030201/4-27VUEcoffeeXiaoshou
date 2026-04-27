@@ -28,6 +28,10 @@
       <template #header>
         <div class="card-header">
           <span>订单列表</span>
+          <el-button type="success" @click="handleExport" :loading="exporting">
+            <el-icon><Download /></el-icon>
+            导出Excel
+          </el-button>
         </div>
       </template>
 
@@ -128,11 +132,13 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import * as adminApi from '@/api/admin'
+import * as exportApi from '@/api/export'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const router = useRouter()
 
 const loading = ref(false)
+const exporting = ref(false)
 const orders = ref([])
 
 const searchForm = reactive({
@@ -254,6 +260,29 @@ const confirmUpdateStatus = async () => {
     ElMessage.error(message)
   } finally {
     statusUpdating.value = false
+  }
+}
+
+const handleExport = async () => {
+  exporting.value = true
+  try {
+    const params = {}
+    if (searchForm.orderNo) {
+      params.orderNo = searchForm.orderNo
+    }
+    if (searchForm.status) {
+      params.status = searchForm.status
+    }
+
+    const response = await exportApi.exportOrders(params)
+    const timestamp = new Date().toISOString().slice(0, 10)
+    exportApi.handleExport(response, `订单列表_${timestamp}.xlsx`)
+    ElMessage.success('导出成功')
+  } catch (error) {
+    console.error('导出失败:', error)
+    ElMessage.error('导出失败')
+  } finally {
+    exporting.value = false
   }
 }
 

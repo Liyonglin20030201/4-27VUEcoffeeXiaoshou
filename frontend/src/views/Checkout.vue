@@ -405,7 +405,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useCartStore, useUserStore } from '@/stores/user'
 import * as orderApi from '@/api/orders'
@@ -440,6 +440,8 @@ const userPointsInfo = ref({
   frozenPoints: 0
 })
 const pointsSpendRule = ref(100)
+const pointsDiscountAmount = ref(0)
+const calculatingPoints = ref(false)
 
 const showCouponClaim = ref(false)
 const claimCode = ref('')
@@ -474,15 +476,28 @@ const couponDiscountAmount = computed(() => {
   return coupon.discountAmount || Coupon.calculateDiscount(coupon.coupon, cartStore.selectedTotalAmount)
 })
 
-const pointsDiscountAmount = computed(() => {
-  if (!usePoints.value || pointsToUse.value <= 0) return 0
-  return pointsToUse.value / pointsSpendRule.value
-})
-
 const totalAmount = computed(() => {
   let total = cartStore.selectedTotalAmount - couponDiscountAmount.value - pointsDiscountAmount.value
   return Math.max(0, total)
 })
+
+const calculatePointsDiscountFromAPI = async () => {
+  if (!usePoints.value || pointsToUse.value <= 0) {
+    pointsDiscountAmount.value = 0
+    return
+  }
+
+  calculatingPoints.value = true
+  try {
+    const response = await pointsApi.calculatePointsDiscount(pointsToUse.value)
+    pointsDiscountAmount.value = response.data.discount || 0
+  } catch (error) {
+    console.error('计算积分抵扣失败:', error)
+    pointsDiscountAmount.value = pointsToUse.value / pointsSpendRule.value
+  } finally {
+    calculatingPoints.value = false
+  }
+}
 
 const getGrindLabel = (value) => {
   const labels = {
@@ -757,6 +772,10 @@ const handlePaymentSuccess = () => {
     router.push('/')
   }
 }
+
+watch([usePoints, pointsToUse], () => {
+  calculatePointsDiscountFromAPI()
+}, { immediate: false })
 
 onMounted(() => {
   if (cartStore.selectedIds.length === 0) {
